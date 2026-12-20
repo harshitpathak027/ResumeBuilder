@@ -6,7 +6,7 @@ export const API_URLS = {
   LOCAL_ANDROID_EMULATOR: "http://10.0.2.2:8080",
   LOCAL_MOBILE_LAN: "http://192.168.1.100:8080",
   ANDROID_EMULATOR: "http://10.0.2.2:8080",
-  PRODUCTION: "https://resumebuilderapi.mooo.com",
+  PRODUCTION: "http://141.148.216.151:8080",
 };
 
 const LOCAL_API_BASE_URL = Platform.select({

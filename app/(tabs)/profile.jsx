@@ -211,7 +211,7 @@ export default function ProfileScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 16, fontWeight: "800", color: "#FFFFFF" }}>Unlock your workspace</Text>
-                <Text style={{ fontSize: 12, fontWeight: "600", color: T.caps, marginTop: 2 }}>Save your progress across devices.</Text>
+                <Text style={{ fontSize: 12, fontWeight: "600", color: T.caps, marginTop: 2 }}>Your resumes stay saved on this device.</Text>
               </View>
             </View>
 

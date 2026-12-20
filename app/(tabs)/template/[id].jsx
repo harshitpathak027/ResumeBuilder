@@ -1,17 +1,18 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Linking, Platform, ScrollView, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from "react-native";
+import { Animated, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import LottieView from "lottie-react-native";
-import { API_BASE_URL } from "../../../constants/api";
-import { getAuthToken, getAuthUser, setAuthSession } from "../../../utils/authStorage";
-import { authFetch } from "../../../utils/authFetch";
-import * as FileSystem from "expo-file-system/legacy";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 import SnapResumeLoader from "../../../components/screen/SnapResumeLoader";
 import BookLoader from "../../../components/screen/BookLoader";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { clearResumeDraft, getResumeDraft, isResumeDraftComplete, saveResumeDraft } from "../../../utils/resumeDraftStorage";
+import { getResumeById, saveResume } from "../../../utils/resumeStorage";
+import { buildResumePreviewHtml } from "../../../utils/resumePreview";
+import { RESUME_TEMPLATES } from "../../../constants/templates";
 
 const T = {
   blue: "#3B82F6",
@@ -35,7 +36,6 @@ const TemplateDetail = () => {
   const { id, name, description, resumeId: routeResumeId, draft: draftParam } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
   const parsedRouteResumeId = Array.isArray(routeResumeId) ? Number(routeResumeId[0]) : Number(routeResumeId);
   const [resumeId, setResumeId] = useState(Number.isFinite(parsedRouteResumeId) && parsedRouteResumeId > 0 ? parsedRouteResumeId : null);
   const [creatingResume, setCreatingResume] = useState(false);
@@ -67,21 +67,9 @@ const TemplateDetail = () => {
         if (isDraftFlow) {
           nextDraft = await getResumeDraft();
         } else if (resumeId) {
-          const [personalResponse, educationResponse, experienceResponse, skillsResponse, projectsResponse] = await Promise.all([
-            authFetch(`${API_BASE_URL}/personal/${resumeId}`),
-            authFetch(`${API_BASE_URL}/education`),
-            authFetch(`${API_BASE_URL}/work-experience/resume/${resumeId}`),
-            authFetch(`${API_BASE_URL}/skills/resume/${resumeId}`),
-            authFetch(`${API_BASE_URL}/projects/resume/${resumeId}`),
-          ]);
-          const readJson = async (response) => (response.ok ? response.json().catch(() => null) : null);
-          nextDraft = {
-            personal: await readJson(personalResponse),
-            education: (await readJson(educationResponse)) || [],
-            experience: (await readJson(experienceResponse)) || [],
-            skills: (await readJson(skillsResponse)) || [],
-            projects: (await readJson(projectsResponse)) || [],
-          };
+          nextDraft = await getResumeById(resumeId);
+          if (!nextDraft) throw new Error("Resume not found on this device");
+          setResumeTitle(nextDraft.title || "My Resume");
         } else {
           return;
         }
@@ -93,76 +81,6 @@ const TemplateDetail = () => {
     }, [isDraftFlow, progressValue, resumeId])
   );
 
-  const downloadProtectedPdfOnWeb = async (url) => {
-    const response = await authFetch(url, { method: "GET" });
-    if (!response.ok) {
-      if (response.status === 401) {
-        showErrorMessage("Session expired", "Please login again");
-        router.replace("/login");
-        return;
-      }
-      if (response.status === 403) {
-        showErrorMessage("Access denied", "You are not allowed to export this resume");
-        return;
-      }
-      showErrorMessage("Error", "Unable to export PDF");
-      return;
-    }
-
-    const contentType = (response.headers.get("content-type") || "").toLowerCase();
-    if (!contentType.includes("application/pdf")) {
-      showErrorMessage("Error", "Failed to generate PDF");
-      return;
-    }
-
-    const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = "resume.pdf";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(objectUrl);
-  };
-
-  const downloadProtectedFileOnMobile = async (url, fileName) => {
-    const token = await getAuthToken();
-    if (!token) {
-      showErrorMessage("Session expired", "Please login again");
-      router.replace("/login");
-      return null;
-    }
-
-    const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
-    const result = await FileSystem.downloadAsync(url, fileUri, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    if (result?.status === 401) {
-      showErrorMessage("Session expired", "Please login again");
-      router.replace("/login");
-      return null;
-    }
-
-    if (result?.status === 403) {
-      showErrorMessage("Access denied", "You are not allowed to export this resume");
-      return null;
-    }
-
-    if (!result?.status || result.status >= 400) {
-      showErrorMessage("Error", "Unable to download file");
-      return null;
-    }
-
-    return {
-      uri: result?.uri ?? null,
-      status: result?.status,
-    };
-  };
-
   const handlePreview = async () => {
     setActionType("preview");
     setActionLoading(true);
@@ -172,29 +90,12 @@ const TemplateDetail = () => {
         return;
       }
 
-      const previewUrl = `${API_BASE_URL}/resumes/${ensuredResumeId}/preview`;
-
-      const preCheck = await authFetch(previewUrl, { method: "GET" });
-      if (!preCheck.ok) {
-        if (preCheck.status === 401) {
-          showErrorMessage("Session expired", "Please login again");
-          router.replace("/login");
-          return;
-        }
-        if (preCheck.status === 403) {
-          showErrorMessage("Access denied", "You are not allowed to preview this resume");
-          return;
-        }
-        showErrorMessage("Error", `Unable to load preview (HTTP ${preCheck.status || "Unknown"})`);
-        return;
-      }
-
       router.push({
         pathname: Platform.OS === "web" ? "/(tabs)/template/web-preview" : "/(tabs)/template/preview",
         params: { resumeId: String(ensuredResumeId), name: String(templateName || "Preview") },
       });
     } catch (error) {
-      showErrorMessage("Error", `${error?.message || "Unable to load preview"}\nAPI: ${API_BASE_URL}`);
+      showErrorMessage("Error", error?.message || "Unable to load preview");
     } finally {
       setActionLoading(false);
       setActionType(null);
@@ -209,49 +110,22 @@ const TemplateDetail = () => {
       if (!ensuredResumeId) {
         return;
       }
-
+      const resume = await getResumeById(ensuredResumeId);
+      if (!resume) throw new Error("Resume not found on this device");
+      const html = buildResumePreviewHtml(resume);
       if (Platform.OS === "web") {
-        await downloadProtectedPdfOnWeb(`${API_BASE_URL}/resumes/${ensuredResumeId}/export-pdf`);
+        const printWindow = window.open("", "_blank");
+        if (!printWindow) throw new Error("Allow pop-ups to print or save this resume");
+        printWindow.document.write(html);
+        printWindow.document.close();
+        printWindow.focus();
+        printWindow.print();
         return;
       }
 
-      const downloadResult = await downloadProtectedFileOnMobile(
-        `${API_BASE_URL}/resumes/${ensuredResumeId}/export-pdf`,
-        `resume-export-${ensuredResumeId}.pdf`
-      );
-
-      if (!downloadResult?.uri) {
-        return;
-      }
-
-      const saveName = `resume-export-${ensuredResumeId}-${Date.now()}.pdf`;
-
-      if (Platform.OS === "android" && FileSystem.StorageAccessFramework) {
-        const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
-
-        if (permission.granted) {
-          const base64 = await FileSystem.readAsStringAsync(downloadResult.uri, {
-            encoding: FileSystem.EncodingType.Base64,
-          });
-
-          const targetUri = await FileSystem.StorageAccessFramework.createFileAsync(
-            permission.directoryUri,
-            saveName,
-            "application/pdf"
-          );
-
-          await FileSystem.writeAsStringAsync(targetUri, base64, {
-            encoding: FileSystem.EncodingType.Base64,
-          });
-
-          showErrorMessage("Download Complete", "Resume PDF has been downloaded to the selected folder.");
-          return;
-        }
-      }
-
-      const fallbackUri = `${FileSystem.documentDirectory}${saveName}`;
-      await FileSystem.copyAsync({ from: downloadResult.uri, to: fallbackUri });
-      showErrorMessage("Download Complete", "Resume PDF saved in app documents.");
+      const { uri } = await Print.printToFileAsync({ html });
+      if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing is not available on this device");
+      await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Export resume" });
     } catch (error) {
       console.log("Mobile export error:", error?.message || error);
       showErrorMessage("Error", "Unable to export PDF");
@@ -269,59 +143,22 @@ const TemplateDetail = () => {
 
     setCreatingResume(true);
     try {
-      let auth = await getAuthUser();
-      let userId = auth?.id;
-
-      if (!userId) {
-        const meRes = await authFetch(`${API_BASE_URL}/users/me`);
-        if (meRes.ok) {
-          const meData = await meRes.json();
-          userId = meData?.id;
-          auth = meData;
-
-          if (userId) {
-            const token = await getAuthToken();
-            if (token) {
-              await setAuthSession({ token, user: auth });
-            }
-          }
-        }
-      }
-
-      if (!userId) {
-        showErrorMessage("Error", "User not authenticated");
-        return null;
-      }
-
-      const res = await authFetch(`${API_BASE_URL}/resumes`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title,
-          userId: userId,
-          templateId: parsedTemplateId,
-        }),
-      });
-
-      let data = null;
-      try {
-        data = await res.json();
-      } catch {
-        data = null;
-      }
-
-      const createdResumeId = data?.id ?? data?.resumeId ?? null;
-      if (res.ok && createdResumeId) {
-        setResumeId(createdResumeId);
-        return createdResumeId;
-      }
-
-      const errorMessage = data?.message || data?.error || "Failed to create resume record";
-      showErrorMessage("Error", errorMessage);
-      return null;
+      const currentDraft = await getResumeDraft();
+      const createdResumeId = String(Date.now());
+      const selectedTemplate = RESUME_TEMPLATES.find((template) => template.id === parsedTemplateId);
+      const resume = {
+        ...currentDraft,
+        id: createdResumeId,
+        title,
+        templateId: parsedTemplateId,
+        template: selectedTemplate || { id: parsedTemplateId, name: String(templateName || "Resume") },
+      };
+      await saveResume(resume);
+      setResumeId(Number(createdResumeId));
+      setDraft(resume);
+      return Number(createdResumeId);
     } catch (e) {
-      console.log("fetch error:", e.message);
-      showErrorMessage("Error", "Unable to connect to server");
+      showErrorMessage("Error", e?.message || "Unable to save resume locally");
       return null;
     } finally {
       setCreatingResume(false);
@@ -451,40 +288,16 @@ const TemplateDetail = () => {
     }
     setCreatingResume(true);
     try {
-      const token = await getAuthToken();
-      if (!token) throw new Error("Your session has expired. Please log in again.");
-      const user = await getAuthUser();
-      const request = (url, body, method = "POST") =>
-        fetch(url, { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
       const templateId = Number(parsedTemplateId);
-      const userId = Number(user?.id);
       if (!Number.isFinite(templateId) || templateId <= 0) throw new Error("The selected template is invalid. Please choose a template again.");
-      if (!Number.isFinite(userId) || userId <= 0) throw new Error("Your user session is invalid. Please log in again.");
-      const response = await request(`${API_BASE_URL}/resumes`, { title: currentDraft.title?.trim() || "My Resume", userId, templateId });
-      const data = await response.json().catch(() => null);
-      const createdId = data?.id ?? data?.resumeId;
-      if (!response.ok || !createdId) throw new Error(data?.message || data?.error || "Could not create resume");
-      const send = async (url, body) => {
-        const backendBody = { ...body };
-        delete backendBody.id;
-        delete backendBody.resume;
-        const result = await request(url, { ...backendBody, resume: { id: createdId } });
-        if (!result.ok) {
-          const details = await result.text().catch(() => "");
-          throw new Error(`${url.replace(API_BASE_URL, "")} returned ${result.status}${details ? `: ${details}` : ""}`);
-        }
-      };
-      const personalResult = await request(`${API_BASE_URL}/personal/${createdId}`, { ...currentDraft.personal, resumeId: createdId }, "PUT");
-      if (!personalResult.ok) throw new Error(`/personal/${createdId} returned ${personalResult.status}`);
-      const sectionRequests = [
-        ...currentDraft.education.map((item) => ["Education", `${API_BASE_URL}/education`, item]),
-        ...currentDraft.experience.map((item) => ["Work Experience", `${API_BASE_URL}/work-experience`, item]),
-        ...currentDraft.skills.map((item) => ["Skills", `${API_BASE_URL}/skills`, { skillName: item.name, category: item.category, rating: item.rating, sortOrder: 0 }]),
-        ...currentDraft.projects.map((item) => ["Projects", `${API_BASE_URL}/projects`, item]),
-      ];
-      const results = await Promise.allSettled(sectionRequests.map(([, url, body]) => send(url, body)));
-      const failures = results.map((result, index) => (result.status === "rejected" ? sectionRequests[index][0] : null)).filter(Boolean);
-      if (failures.length) throw new Error(`Could not save: ${[...new Set(failures)].join(", ")}`);
+      const selectedTemplate = RESUME_TEMPLATES.find((template) => template.id === templateId);
+      await saveResume({
+        ...currentDraft,
+        id: String(Date.now()),
+        title: currentDraft.title?.trim() || "My Resume",
+        templateId,
+        template: selectedTemplate || { id: templateId, name: String(templateName || "Resume") },
+      });
       await clearResumeDraft();
       router.replace("/");
     } catch (error) {

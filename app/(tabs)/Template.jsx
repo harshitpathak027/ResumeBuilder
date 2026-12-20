@@ -4,9 +4,7 @@ import { triggerVibration } from "../../components/constant/vibration";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ShimmerCard from "../../components/ui/ShimmerCard";
 import { useRouter } from "expo-router";
-import { API_BASE_URL } from "../../constants/api";
-import { authFetch } from "../../utils/authFetch";
-import { clearAuthSession } from "../../utils/authStorage";
+import { RESUME_TEMPLATES } from "../../constants/templates";
 
 const T = {
     green: "#58CC02",
@@ -32,33 +30,12 @@ const Template = () => {
     const shimmerItems = useMemo(() => Array.from({ length: 4 }, (_, index) => index), []);
 
     const fetchTemplates = useCallback(async () => {
-        try {
-            setLoading(true);
-            setError("");
-            const response = await authFetch(`${API_BASE_URL}/templates`);
-            if (response.status === 401) {
-                await clearAuthSession();
-                setTemplates([]);
-                setError("Session expired. Please login again.");
-                router.push('/login');
-                return;
-            }
-            if (!response.ok) {
-                throw new Error(`Request failed: ${response.status}`);
-            }
-            const data = await response.json();
-            const normalized = Array.isArray(data) && data.length > 0 ? data : [];
-            setTemplates(normalized);
-            if (normalized.length > 0) {
-                setSelectedTemplateId(normalized[0].id);
-            }
-        } catch (fetchError) {
-            setError(`Could not load templates from ${API_BASE_URL}/templates`);
-            setTemplates([]);
-        } finally {
-            setLoading(false);
-        }
-    }, [router]);
+        setLoading(true);
+        setError("");
+        setTemplates(RESUME_TEMPLATES);
+        setSelectedTemplateId((current) => current ?? RESUME_TEMPLATES[0]?.id ?? null);
+        setLoading(false);
+    }, []);
 
     useEffect(() => {
         fetchTemplates();

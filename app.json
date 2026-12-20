@@ -2,7 +2,7 @@
   "expo": {
     "name": "ResumeBuider",
     "slug": "ResumeBuider",
-    "version": "2.0.2",
+    "version": "2.0.3",
     "orientation": "portrait",
     "icon": "./assets/images/applogo.png",
     "scheme": "resumebuider",
@@ -13,7 +13,6 @@
       "bundleIdentifier": "com.harshitpathak.resumebuilder"
     },
     "android": {
-      "usesCleartextTraffic": true,
       "permissions": [
         "INTERNET"
       ],
@@ -32,7 +31,14 @@
     },
     "plugins": [
       "expo-router",
-      "expo-build-properties",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
       "./plugins/withAndroidCleartext",
       [
         "expo-splash-screen",
@@ -46,8 +52,7 @@
           }
         }
       ],
-      "expo-secure-store",
-      "expo-build-properties"
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

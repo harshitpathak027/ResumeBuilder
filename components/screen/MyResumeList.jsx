@@ -1,14 +1,13 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Modal, Platform, View, Text, TouchableOpacity, ScrollView } from "react-native";
 import LottieView from "lottie-react-native";
-import { API_BASE_URL } from "../../constants/api";
-import { useRouter } from "expo-router";
-import { authFetch } from "../../utils/authFetch";
-import { clearAuthSession, getAuthToken, getAuthUser, setAuthSession } from "../../utils/authStorage";
-import * as FileSystem from "expo-file-system/legacy";
+import { useFocusEffect, useRouter } from "expo-router";
+import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { showErrorMessage } from "../../utils/errorMessageBus";
+import { getResumes, deleteResume as deleteStoredResume } from "../../utils/resumeStorage";
+import { buildResumePreviewHtml } from "../../utils/resumePreview";
 
 const T = {
     blue: "#3B82F6",
@@ -50,55 +49,29 @@ const MyResumeList = ({ setResumeItem }) => {
     const [processingAction, setProcessingAction] = useState(null);
     const [resumeToDelete, setResumeToDelete] = useState(null);
 
-    useEffect(() => {
-        const fetchResumes = async () => {
+    useFocusEffect(
+        useCallback(() => {
+            let isActive = true;
+            const fetchResumes = async () => {
             try {
-                let authUser = await getAuthUser();
-                let userId = authUser?.id;
-
-                if (!userId) {
-                    const meRes = await authFetch(`${API_BASE_URL}/users/me`);
-                    if (meRes.ok) {
-                        const meData = await meRes.json();
-                        userId = meData?.id;
-                        authUser = meData;
-                        if (userId) {
-                            const token = await getAuthToken();
-                            if (token) await setAuthSession({ token, user: authUser });
-                        }
-                    }
-                }
-
-                if (!userId) {
-                    await clearAuthSession();
-                    setMyResumes([]);
-                    setResumeItem?.([]);
-                    router.push('/login');
-                    return;
-                }
-
-                const res = await authFetch(`${API_BASE_URL}/resumes/user/${userId}`);
-                if (res.status === 401) {
-                    await clearAuthSession();
-                    setMyResumes([]);
-                    setResumeItem?.([]);
-                    router.push('/login');
-                    return;
-                }
-
-                const data = await res.json();
-                const normalized = Array.isArray(data) ? data : [];
-                setMyResumes(normalized);
-                setResumeItem?.(normalized);
+                const resumes = await getResumes();
+                if (!isActive) return;
+                setMyResumes(resumes);
+                setResumeItem?.(resumes);
             } catch (e) {
-                console.log("fetch error:", e.message);
+                if (!isActive) return;
+                showErrorMessage("Could not load resumes", e?.message || "Resume storage is unavailable");
                 setResumeItem?.([]);
             } finally {
-                setLoading(false);
+                if (isActive) setLoading(false);
             }
-        };
-        fetchResumes();
-    }, [router, setResumeItem]);
+            };
+            fetchResumes();
+            return () => {
+                isActive = false;
+            };
+        }, [setResumeItem])
+    );
 
     const openResumeWorkspace = (resume) => {
         const templateId = resume?.template?.id;
@@ -114,22 +87,22 @@ const MyResumeList = ({ setResumeItem }) => {
         if (processingAction) return;
         setProcessingAction({ id: resume.id, type: "download" });
         try {
-            const response = await authFetch(`${API_BASE_URL}/resumes/${resume.id}/export-pdf`);
-            if (!response.ok) throw new Error("Unable to download resume");
+            const html = buildResumePreviewHtml(resume);
             if (Platform.OS === "web") {
-                const blob = await response.blob();
-                const url = URL.createObjectURL(blob);
-                const link = document.createElement("a");
-                link.href = url;
-                link.download = `${resume.title || "resume"}.pdf`;
-                link.click();
-                URL.revokeObjectURL(url);
+                const printWindow = window.open("", "_blank");
+                if (!printWindow) throw new Error("Allow pop-ups to print or save this resume");
+                printWindow.document.write(html);
+                printWindow.document.close();
+                printWindow.focus();
+                printWindow.print();
                 return;
             }
-            const token = await getAuthToken();
-            const fileUri = `${FileSystem.cacheDirectory}resume-${resume.id}.pdf`;
-            await FileSystem.downloadAsync(`${API_BASE_URL}/resumes/${resume.id}/export-pdf`, fileUri, { headers: { Authorization: `Bearer ${token}` } });
-            if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(fileUri, { mimeType: "application/pdf", dialogTitle: "Download resume" });
+            const { uri } = await Print.printToFileAsync({ html });
+            if (await Sharing.isAvailableAsync()) {
+                await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Download resume" });
+            } else {
+                throw new Error("Sharing is not available on this device");
+            }
         } catch (error) {
             showErrorMessage("Download failed", error?.message || "Unable to download resume");
         } finally {
@@ -141,8 +114,6 @@ const MyResumeList = ({ setResumeItem }) => {
         if (processingAction) return;
         setProcessingAction({ id: resume.id, type: "preview" });
         try {
-            const response = await authFetch(`${API_BASE_URL}/resumes/${resume.id}/preview`);
-            if (!response.ok) throw new Error("Unable to load preview");
             router.push({
                 pathname: Platform.OS === "web" ? "/(tabs)/template/web-preview" : "/(tabs)/template/preview",
                 params: { resumeId: String(resume.id), name: String(resume.title || "Resume") },
@@ -157,9 +128,7 @@ const MyResumeList = ({ setResumeItem }) => {
     const deleteResume = async (resume) => {
         try {
             setProcessingAction({ id: resume.id, type: "delete" });
-            const response = await authFetch(`${API_BASE_URL}/resumes/${resume.id}`, { method: "DELETE" });
-            if (!response.ok) throw new Error("Unable to delete resume");
-            const remaining = MyResumes.filter((item) => item.id !== resume.id);
+            const remaining = await deleteStoredResume(resume.id);
             setMyResumes(remaining);
             setResumeItem?.(remaining);
         } catch (error) {

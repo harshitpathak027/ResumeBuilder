@@ -7,6 +7,7 @@ import { triggerVibration } from "../../components/constant/vibration";
 import { API_BASE_URL } from "../../constants/api";
 import { authFetch } from "../../utils/authFetch";
 import { clearAuthSession, getAuthToken, getAuthUser } from "../../utils/authStorage";
+import { clearResumeData } from "../../utils/resumeStorage";
 import { showErrorMessage } from "../../utils/errorMessageBus";
 
 const T = {
@@ -62,10 +63,22 @@ export default function AccountSettingsScreen() {
       });
 
       if (response.status === 204) {
+        let localDataCleared = true;
+        try {
+          await clearResumeData();
+        } catch (error) {
+          localDataCleared = false;
+          console.error("Could not clear local resume data after account deletion:", error);
+        }
         await clearAuthSession();
         setAuthUser(null);
         setAuthToken(null);
-        showErrorMessage("Account deleted", "Your account and data were deleted");
+        showErrorMessage(
+          "Account deleted",
+          localDataCleared
+            ? "Your account and local resume data were deleted"
+            : "Your account was deleted, but local resume data could not be cleared"
+        );
         setShowDeleteDialog(false);
         router.replace("/login");
         return;

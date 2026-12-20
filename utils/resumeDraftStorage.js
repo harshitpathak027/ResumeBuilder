@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAuthUser } from './authStorage';
 
 const DRAFT_KEY = 'rb_resume_draft';
 
@@ -12,8 +13,13 @@ export const EMPTY_RESUME_DRAFT = {
   projects: [],
 };
 
+const getDraftKey = async () => {
+  const user = await getAuthUser();
+  return `${DRAFT_KEY}:${user?.id || 'guest'}`;
+};
+
 export const getResumeDraft = async () => {
-  const raw = await AsyncStorage.getItem(DRAFT_KEY);
+  const raw = await AsyncStorage.getItem(await getDraftKey());
   if (!raw) return { ...EMPTY_RESUME_DRAFT };
 
   try {
@@ -26,12 +32,12 @@ export const getResumeDraft = async () => {
 export const saveResumeDraft = async (updates) => {
   const current = await getResumeDraft();
   const next = { ...current, ...updates };
-  await AsyncStorage.setItem(DRAFT_KEY, JSON.stringify(next));
+  await AsyncStorage.setItem(await getDraftKey(), JSON.stringify(next));
   return next;
 };
 
 export const clearResumeDraft = async () => {
-  await AsyncStorage.removeItem(DRAFT_KEY);
+  await AsyncStorage.removeItem(await getDraftKey());
 };
 
 export const isResumeDraftComplete = (draft) => (

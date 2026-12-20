@@ -4,10 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import LottieView from "lottie-react-native";
 import BookLoader from "../../../components/screen/BookLoader";
-import { API_BASE_URL } from "../../../constants/api";
-import { authFetch } from "../../../utils/authFetch";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import { getResumeDraft, saveResumeDraft } from "../../../utils/resumeDraftStorage";
+import { getResumeById, updateResumeSection } from "../../../utils/resumeStorage";
 
 const T = {
   blue: "#3B82F6",
@@ -125,16 +124,10 @@ const EditProjects = () => {
     }
 
     try {
-      const response = await authFetch(`${API_BASE_URL}/projects/resume/${resumeId}`);
-      if (response.ok) {
-        const data = await response.json();
-        setProjects(Array.isArray(data) ? data : []);
-      } else {
-        setProjects([]);
-      }
+      const resume = await getResumeById(resumeId);
+      setProjects(resume?.projects || []);
     } catch (error) {
-      console.log("Error fetching projects:", error);
-      queuePopup("Error", "Could not load projects");
+      queuePopup("Error", error?.message || "Could not load projects");
     } finally {
       setLoading(false);
     }
@@ -170,8 +163,9 @@ const EditProjects = () => {
         return;
       }
 
-      const payload = {
-        resume: { id: Number(resumeId) },
+      const current = await getResumeById(resumeId);
+      if (!current) throw new Error("Resume not found on this device");
+      const entry = {
         projectName: formData.projectName,
         description: formData.description,
         technologies: formData.technologies,
@@ -180,25 +174,16 @@ const EditProjects = () => {
         liveUrl: formData.liveUrl || "",
         repoUrl: formData.repoUrl || "",
         sortOrder: 0,
+        id: editingId || `project-${Date.now()}`,
       };
-
-      const url = editingId ? `${API_BASE_URL}/projects/${editingId}` : `${API_BASE_URL}/projects`;
-      const method = editingId ? "PUT" : "POST";
-
-      const response = await authFetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (response.ok) {
-        queuePopup("Success", editingId ? "Project updated" : "Project added");
-        await fetchProjects();
-        resetForm();
-        setShowAddForm(false);
-      } else {
-        queuePopup("Error", "Could not save project");
-      }
+      const nextProjects = editingId
+        ? current.projects.map((item) => item.id === editingId ? entry : item)
+        : [...(current.projects || []), entry];
+      await updateResumeSection(resumeId, "projects", nextProjects);
+      setProjects(nextProjects);
+      queuePopup("Saved", editingId ? "Project updated" : "Project added");
+      resetForm();
+      setShowAddForm(false);
     } catch (error) {
       console.log("Error saving project:", error);
       queuePopup("Error", "Could not save project");
@@ -234,22 +219,17 @@ const EditProjects = () => {
         setSaving(false);
         return;
       }
-      const response = await authFetch(`${API_BASE_URL}/projects/${id}`, {
-        method: "DELETE",
-      });
-
-      if (response.ok) {
-        await fetchProjects();
-        if (editingId === id) {
-          resetForm();
-          setShowAddForm(false);
-        }
-      } else {
-        queuePopup("Error", "Could not delete project");
+      const resume = await getResumeById(resumeId);
+      if (!resume) throw new Error("Resume not found on this device");
+      const nextProjects = resume.projects.filter((item) => item.id !== id);
+      await updateResumeSection(resumeId, "projects", nextProjects);
+      setProjects(nextProjects);
+      if (editingId === id) {
+        resetForm();
+        setShowAddForm(false);
       }
     } catch (error) {
-      console.log("Error deleting project:", error);
-      queuePopup("Error", "Could not delete project");
+      queuePopup("Error", error?.message || "Could not delete project");
     } finally {
       setSaving(false);
     }

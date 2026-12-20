@@ -4,10 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import LottieView from "lottie-react-native";
 import BookLoader from "../../../components/screen/BookLoader";
-import { API_BASE_URL } from "../../../constants/api";
-import { authFetch } from "../../../utils/authFetch";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import { getResumeDraft, saveResumeDraft } from "../../../utils/resumeDraftStorage";
+import { getResumeById, updateResumeSection } from "../../../utils/resumeStorage";
 
 const T = {
   blue: "#3B82F6",
@@ -121,16 +120,10 @@ const EditWorkExperience = () => {
     }
 
     try {
-      const response = await authFetch(`${API_BASE_URL}/work-experience/resume/${resumeId}`);
-      if (response.ok) {
-        const data = await response.json();
-        setExperienceItems(Array.isArray(data) ? data : []);
-      } else {
-        setExperienceItems([]);
-      }
+      const resume = await getResumeById(resumeId);
+      setExperienceItems(resume?.experience || []);
     } catch (error) {
-      console.log("Error fetching work experience:", error);
-      queuePopup("Error", "Could not load work experience");
+      queuePopup("Error", error?.message || "Could not load work experience");
     } finally {
       setLoading(false);
     }
@@ -166,35 +159,27 @@ const EditWorkExperience = () => {
         return;
       }
 
-      const payload = {
-        resume: { id: Number(resumeId) },
+      const current = await getResumeById(resumeId);
+      if (!current) throw new Error("Resume not found on this device");
+      const entry = {
         jobTitle: formData.jobTitle,
         company: formData.company,
-        location: formData.location || "N/A",
+        location: formData.location || "",
         startDate: formData.startDate,
         endDate: formData.endDate,
         isCurrent: formData.isCurrent,
         description: formData.description,
         sortOrder: 0,
+        id: editingId || `experience-${Date.now()}`,
       };
-
-      const url = editingId ? `${API_BASE_URL}/work-experience/${editingId}` : `${API_BASE_URL}/work-experience`;
-      const method = editingId ? "PUT" : "POST";
-
-      const response = await authFetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (response.ok) {
-        queuePopup("Success", editingId ? "Position updated" : "Position added");
-        await fetchWorkExperience();
-        resetForm();
-        setShowAddForm(false);
-      } else {
-        queuePopup("Error", "Could not save position");
-      }
+      const nextExperience = editingId
+        ? current.experience.map((item) => item.id === editingId ? entry : item)
+        : [...(current.experience || []), entry];
+      await updateResumeSection(resumeId, "experience", nextExperience);
+      setExperienceItems(nextExperience);
+      queuePopup("Saved", editingId ? "Position updated" : "Position added");
+      resetForm();
+      setShowAddForm(false);
     } catch (error) {
       console.log("Error saving position:", error);
       queuePopup("Error", "Could not save position");
@@ -229,22 +214,17 @@ const EditWorkExperience = () => {
         setSaving(false);
         return;
       }
-      const response = await authFetch(`${API_BASE_URL}/work-experience/${id}`, {
-        method: "DELETE",
-      });
-
-      if (response.ok) {
-        await fetchWorkExperience();
-        if (editingId === id) {
-          resetForm();
-          setShowAddForm(false);
-        }
-      } else {
-        queuePopup("Error", "Could not delete position");
+      const resume = await getResumeById(resumeId);
+      if (!resume) throw new Error("Resume not found on this device");
+      const nextExperience = resume.experience.filter((item) => item.id !== id);
+      await updateResumeSection(resumeId, "experience", nextExperience);
+      setExperienceItems(nextExperience);
+      if (editingId === id) {
+        resetForm();
+        setShowAddForm(false);
       }
     } catch (error) {
-      console.log("Error deleting position:", error);
-      queuePopup("Error", "Could not delete position");
+      queuePopup("Error", error?.message || "Could not delete position");
     } finally {
       setSaving(false);
     }

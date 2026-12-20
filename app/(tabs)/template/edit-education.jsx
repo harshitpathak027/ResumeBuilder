@@ -4,10 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import LottieView from "lottie-react-native";
 import BookLoader from "../../../components/screen/BookLoader";
-import { API_BASE_URL } from "../../../constants/api";
-import { authFetch } from "../../../utils/authFetch";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import { getResumeDraft, saveResumeDraft } from "../../../utils/resumeDraftStorage";
+import { getResumeById, updateResumeSection } from "../../../utils/resumeStorage";
 
 const T = {
   blue: "#3B82F6",
@@ -117,16 +116,10 @@ const EditEducation = () => {
     }
 
     try {
-      const response = await authFetch(`${API_BASE_URL}/education`);
-      if (response.ok) {
-        const data = await response.json();
-        setEducationItems(Array.isArray(data) ? data : []);
-      } else {
-        setEducationItems([]);
-      }
+      const resume = await getResumeById(resumeId);
+      setEducationItems(resume?.education || []);
     } catch (error) {
-      console.log("Error fetching educations:", error);
-      queuePopup("Error", "Could not load education list");
+      queuePopup("Error", error?.message || "Could not load education list");
     } finally {
       setLoading(false);
     }
@@ -162,36 +155,28 @@ const EditEducation = () => {
         return;
       }
 
-      const payload = {
-        resume: { id: Number(resumeId) },
+      const current = await getResumeById(resumeId);
+      if (!current) throw new Error("Resume not found on this device");
+      const entry = {
         school: formData.school,
         degree: formData.degree,
         field: formData.field || formData.degree,
-        location: "N/A",
+        location: "",
         startDate: formData.startDate,
         endDate: formData.endDate,
         isCurrent: false,
         gpa: formData.gpa,
         achievements: formData.achievements || "",
         sortOrder: 0,
+        id: editingId || `education-${Date.now()}`,
       };
-
-      const url = editingId ? `${API_BASE_URL}/education/${editingId}` : `${API_BASE_URL}/education`;
-      const method = editingId ? "PUT" : "POST";
-
-      const response = await authFetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (response.ok) {
-        queuePopup("Success", editingId ? "Education updated" : "Education added");
-        await fetchEducations();
-        resetForm();
-      } else {
-        queuePopup("Error", "Could not save education");
-      }
+      const nextEducation = editingId
+        ? current.education.map((item) => item.id === editingId ? entry : item)
+        : [...(current.education || []), entry];
+      await updateResumeSection(resumeId, "education", nextEducation);
+      setEducationItems(nextEducation);
+      queuePopup("Saved", editingId ? "Education updated" : "Education added");
+      resetForm();
     } catch (error) {
       console.log("Error saving education:", error);
       queuePopup("Error", "Could not save education");
@@ -227,22 +212,15 @@ const EditEducation = () => {
         setSaving(false);
         return;
       }
-      const response = await authFetch(`${API_BASE_URL}/education/${id}`, {
-        method: "DELETE",
-      });
-
-      if (response.ok) {
-        await fetchEducations();
-        if (editingId === id) {
-          resetForm();
-        }
-        queuePopup("Deleted", "Education entry deleted");
-      } else {
-        queuePopup("Error", "Could not delete education");
-      }
+      const resume = await getResumeById(resumeId);
+      if (!resume) throw new Error("Resume not found on this device");
+      const nextEducation = resume.education.filter((item) => item.id !== id);
+      await updateResumeSection(resumeId, "education", nextEducation);
+      setEducationItems(nextEducation);
+      if (editingId === id) resetForm();
+      queuePopup("Deleted", "Education entry deleted");
     } catch (error) {
-      console.log("Error deleting education:", error);
-      queuePopup("Error", "Could not delete education");
+      queuePopup("Error", error?.message || "Could not delete education");
     } finally {
       setSaving(false);
     }

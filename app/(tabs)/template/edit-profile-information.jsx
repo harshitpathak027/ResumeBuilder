@@ -3,9 +3,8 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { Animated, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useEffect, useRef, useState } from "react";
 import LottieView from "lottie-react-native";
-import { API_BASE_URL } from "../../../constants/api";
-import { authFetch } from "../../../utils/authFetch";
 import { getResumeDraft, saveResumeDraft } from "../../../utils/resumeDraftStorage";
+import { getResumeById, updateResumeSection } from "../../../utils/resumeStorage";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import BookLoader from "../../../components/screen/BookLoader";
 
@@ -103,17 +102,9 @@ const EditProfileInformation = () => {
     }
 
     try {
-      const response = await authFetch(`${API_BASE_URL}/personal/${resumeId}`);
-      if (response.ok) {
-        const responseText = await response.text();
-        let data = {};
-        if (responseText.trim()) {
-          try {
-            data = JSON.parse(responseText) || {};
-          } catch {
-            data = {};
-          }
-        }
+      const resume = await getResumeById(resumeId);
+      if (resume?.personal) {
+        const data = resume.personal;
         setFormData({
           firstName: data.firstName || "",
           lastName: data.lastName || "",
@@ -126,8 +117,7 @@ const EditProfileInformation = () => {
         });
       }
     } catch (error) {
-      console.log("Error fetching profile:", error);
-      queuePopup("Error", "Could not load profile");
+      queuePopup("Error", error?.message || "Could not load profile");
     } finally {
       setLoading(false);
     }
@@ -154,21 +144,11 @@ const EditProfileInformation = () => {
         return;
       }
 
-      const response = await authFetch(`${API_BASE_URL}/personal/${targetResumeId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...formData, resumeId: targetResumeId }),
-      });
-
-      if (response.ok) {
-        queuePopup("Success", "Profile updated");
-        handleBack();
-      } else {
-        queuePopup("Error", "Update failed");
-      }
+      await updateResumeSection(targetResumeId, "personal", formData);
+      queuePopup("Saved", "Profile updated");
+      handleBack();
     } catch (error) {
-      console.log("Error saving profile:", error);
-      queuePopup("Error", "Could not save profile");
+      queuePopup("Error", error?.message || "Could not save profile");
     } finally {
       setSaving(false);
     }

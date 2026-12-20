@@ -3,10 +3,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Animated, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
 import LottieView from "lottie-react-native";
-import { API_BASE_URL } from "../../../constants/api";
-import { authFetch } from "../../../utils/authFetch";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import { getResumeDraft, saveResumeDraft } from "../../../utils/resumeDraftStorage";
+import { getResumeById, updateResumeSection } from "../../../utils/resumeStorage";
 
 const T = {
   blue: "#3B82F6",
@@ -26,7 +25,6 @@ const EditSkills = () => {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [skills, setSkills] = useState([]);
-  const [originalSkillIds, setOriginalSkillIds] = useState([]);
   const [skillName, setSkillName] = useState("");
   const { resumeId, draft: draftParam } = useLocalSearchParams();
   const isDraft = !resumeId || draftParam === "true";
@@ -53,17 +51,8 @@ const EditSkills = () => {
         return;
       }
       try {
-        const response = await authFetch(`${API_BASE_URL}/skills/resume/${resumeId}`);
-        if (!response.ok) throw new Error("Could not load skills");
-        const data = await response.json();
-        const loaded = (Array.isArray(data) ? data : []).map((skill) => ({
-          id: skill.id,
-          name: skill.skillName || skill.name || "",
-          category: skill.category || "General",
-          rating: skill.rating || 4,
-        }));
-        setSkills(loaded);
-        setOriginalSkillIds(loaded.map((skill) => skill.id));
+        const resume = await getResumeById(resumeId);
+        setSkills(resume?.skills || []);
       } catch (error) {
         showErrorMessage("Error", error.message || "Could not load skills");
       }
@@ -98,19 +87,7 @@ const EditSkills = () => {
         return;
       }
 
-      const currentIds = skills.filter((skill) => skill.id).map((skill) => skill.id);
-      const deleted = await Promise.all(originalSkillIds.filter((id) => !currentIds.includes(id)).map((id) => authFetch(`${API_BASE_URL}/skills/${id}`, { method: "DELETE" })));
-      if (deleted.some((response) => !response.ok)) throw new Error("Could not delete a skill");
-      const saved = await Promise.all(
-        skills.map((skill, index) =>
-          authFetch(skill.id ? `${API_BASE_URL}/skills/${skill.id}` : `${API_BASE_URL}/skills`, {
-            method: skill.id ? "PUT" : "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ skillName: skill.name.trim(), category: skill.category || "General", rating: skill.rating || 4, sortOrder: index, resume: { id: Number(resumeId) } }),
-          })
-        )
-      );
-      if (saved.some((response) => !response.ok)) throw new Error("Could not save a skill");
+      await updateResumeSection(resumeId, "skills", skills);
       router.back();
     } catch (error) {
       showErrorMessage("Save failed", error.message || "Could not save skills");

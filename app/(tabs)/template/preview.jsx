@@ -1,16 +1,15 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
-import { Animated, Platform, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Platform, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as FileSystem from "expo-file-system/legacy";
-
-import { API_BASE_URL } from "../../../constants/api";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 import SnapResumeLoader from "../../../components/screen/SnapResumeLoader";
-import { authFetch } from "../../../utils/authFetch";
-import { getAuthToken } from "../../../utils/authStorage";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
+import { getResumeById } from "../../../utils/resumeStorage";
+import { buildResumePreviewHtml } from "../../../utils/resumePreview";
 
 const T = {
   ink: "#141821",
@@ -32,139 +31,54 @@ export default function ResumePreviewScreen() {
   const resolvedResumeId = Array.isArray(resumeId) ? resumeId[0] : resumeId;
   const title = Array.isArray(name) ? name[0] : name;
 
-  const [token, setToken] = useState(null);
-  const [loadingToken, setLoadingToken] = useState(true);
   const [webHtml, setWebHtml] = useState(null);
-  const [loadingWebHtml, setLoadingWebHtml] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
-    const loadToken = async () => {
-      const authToken = await getAuthToken();
-      if (!authToken) {
-        showErrorMessage("Session expired", "Please login again");
-        router.replace("/login");
-        return;
-      }
-      setToken(authToken);
-      setLoadingToken(false);
-    };
-
-    loadToken();
-  }, [router]);
-
-  const previewUrl = useMemo(() => {
-    if (!resolvedResumeId) return null;
-    return `${API_BASE_URL}/resumes/${resolvedResumeId}/preview`;
-  }, [resolvedResumeId]);
-
-  useEffect(() => {
     let isMounted = true;
 
-    const loadWebPreview = async () => {
-      if (!previewUrl || !token) return;
-
-      setLoadingWebHtml(true);
-
+    const loadPreview = async () => {
       try {
-        const response = await authFetch(previewUrl, { method: "GET" });
-
+        const resume = await getResumeById(resolvedResumeId);
         if (!isMounted) return;
-
-        if (!response.ok) {
-          setLoadError(`HTTP ${response.status}`);
-          setLoadingWebHtml(false);
-          if (response.status === 401) router.replace("/login");
-          else if (response.status === 403) router.back();
-          return;
-        }
-
-        const html = await response.text();
-
-        if (!isMounted) return;
-
-        if (!html?.trim()) {
-          setLoadError("Empty preview");
-          setLoadingWebHtml(false);
-          return;
-        }
-
-        setWebHtml(html);
-        setLoadingWebHtml(false);
+        setWebHtml(buildResumePreviewHtml(resume));
       } catch (error) {
         if (!isMounted) return;
-        setLoadError(error.message || "Network error");
-        setLoadingWebHtml(false);
+        setLoadError(error?.message || "Could not load this resume from device storage");
+      } finally {
+        if (isMounted) setLoading(false);
       }
     };
 
-    loadWebPreview();
+    loadPreview();
 
     return () => {
       isMounted = false;
     };
-  }, [previewUrl, router, token]);
+  }, [resolvedResumeId]);
 
   const handleDownload = async () => {
     if (!resolvedResumeId || downloading) return;
     setDownloading(true);
 
     try {
-      const exportUrl = `${API_BASE_URL}/resumes/${resolvedResumeId}/export-pdf`;
+      if (!webHtml) throw new Error("Resume preview is not ready");
 
       if (Platform.OS === "web") {
-        const response = await authFetch(exportUrl, { method: "GET" });
-        if (!response.ok) {
-          showErrorMessage("Error", "Unable to export PDF");
-          return;
-        }
-        const blob = await response.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = objectUrl;
-        link.download = `resume-${resolvedResumeId}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(objectUrl);
+        const printWindow = window.open("", "_blank");
+        if (!printWindow) throw new Error("Allow pop-ups to print or save this resume");
+        printWindow.document.write(webHtml);
+        printWindow.document.close();
+        printWindow.focus();
+        printWindow.print();
         return;
       }
 
-      const fileUri = `${FileSystem.cacheDirectory}resume-export-${resolvedResumeId}.pdf`;
-      const result = await FileSystem.downloadAsync(exportUrl, fileUri, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (result.status >= 400) {
-        showErrorMessage("Error", "Unable to download file");
-        return;
-      }
-
-      const saveName = `resume-export-${resolvedResumeId}-${Date.now()}.pdf`;
-
-      if (Platform.OS === "android" && FileSystem.StorageAccessFramework) {
-        const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
-        if (permission.granted) {
-          const base64 = await FileSystem.readAsStringAsync(result.uri, {
-            encoding: FileSystem.EncodingType.Base64,
-          });
-          const targetUri = await FileSystem.StorageAccessFramework.createFileAsync(
-            permission.directoryUri,
-            saveName,
-            "application/pdf"
-          );
-          await FileSystem.writeAsStringAsync(targetUri, base64, {
-            encoding: FileSystem.EncodingType.Base64,
-          });
-          showErrorMessage("Download Complete", "Resume PDF has been saved to your selected folder.");
-          return;
-        }
-      }
-
-      const fallbackUri = `${FileSystem.documentDirectory}${saveName}`;
-      await FileSystem.copyAsync({ from: result.uri, to: fallbackUri });
-      showErrorMessage("Download Complete", "Resume PDF saved in app documents.");
+      const { uri } = await Print.printToFileAsync({ html: webHtml });
+      if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing is not available on this device");
+      await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Export resume" });
     } catch (error) {
       showErrorMessage("Error", error?.message || "Unable to download PDF");
     } finally {
@@ -184,7 +98,7 @@ export default function ResumePreviewScreen() {
           {loadError}
         </Text>
         <Text style={{ fontSize: 12, fontWeight: "600", color: T.caps, marginTop: 4, marginBottom: 20, textAlign: "center" }}>
-          {previewUrl ? `URL: ${previewUrl}` : "No URL available"}
+          Please return to your resume and try again.
         </Text>
         <TouchableOpacity activeOpacity={0.85} onPress={() => router.back()} style={{ borderRadius: 16, backgroundColor: T.ink, paddingHorizontal: 24, paddingVertical: 12 }}>
           <Text style={{ fontSize: 14, fontWeight: "800", color: "#FFFFFF" }}>Go Back</Text>
@@ -193,7 +107,7 @@ export default function ResumePreviewScreen() {
     );
   }
 
-  if (loadingToken || !previewUrl || !token || loadingWebHtml || !webHtml) {
+  if (loading || !webHtml) {
     return (
       <SnapResumeLoader
         messages={[
