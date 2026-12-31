@@ -1,12 +1,14 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Animated, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Animated, Platform, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import LottieView from "lottie-react-native";
 import BookLoader from "../../../components/screen/BookLoader";
+import ResumeTextInput from "../../../components/ResumeTextInput";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import { getResumeDraft, saveResumeDraft } from "../../../utils/resumeDraftStorage";
-import { getResumeById, updateResumeSection } from "../../../utils/resumeStorage";
+import { getResumeById, updateResumeFormatting, updateResumeSection } from "../../../utils/resumeStorage";
+import useResumeFormatting from "../../../hooks/useResumeFormatting";
 
 const T = {
   blue: "#3B82F6",
@@ -32,9 +34,12 @@ const EditEducation = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [newEntryId, setNewEntryId] = useState(() => `education-${Date.now()}`);
   const [educationItems, setEducationItems] = useState([]);
   const [queuedPopup, setQueuedPopup] = useState(null);
   const scrollRef = useRef(null);
+  const { formatting, setFormatting, onFormattingChange } = useResumeFormatting();
+  const activeEntryId = editingId || newEntryId;
 
   const [formData, setFormData] = useState({
     school: "",
@@ -101,12 +106,14 @@ const EditEducation = () => {
       achievements: "",
     });
     setEditingId(null);
+    setNewEntryId(`education-${Date.now()}`);
   };
 
   const fetchEducations = async () => {
     if (isDraft) {
       const draft = await getResumeDraft();
       setEducationItems(draft.education || []);
+      setFormatting(draft.formatting || {});
       setLoading(false);
       return;
     }
@@ -118,6 +125,7 @@ const EditEducation = () => {
     try {
       const resume = await getResumeById(resumeId);
       setEducationItems(resume?.education || []);
+      setFormatting(resume?.formatting || {});
     } catch (error) {
       queuePopup("Error", error?.message || "Could not load education list");
     } finally {
@@ -147,8 +155,8 @@ const EditEducation = () => {
         const current = await getResumeDraft();
         const nextEducation = editingId
           ? current.education.map((item) => (item.id === editingId ? { ...formData, id: editingId } : item))
-          : [...(current.education || []), { ...formData, id: `education-${Date.now()}` }];
-        await saveResumeDraft({ education: nextEducation });
+          : [...(current.education || []), { ...formData, id: newEntryId }];
+        await saveResumeDraft({ education: nextEducation, formatting });
         queuePopup("Saved", "Education added to your draft");
         resetForm();
         setEducationItems(nextEducation);
@@ -168,12 +176,13 @@ const EditEducation = () => {
         gpa: formData.gpa,
         achievements: formData.achievements || "",
         sortOrder: 0,
-        id: editingId || `education-${Date.now()}`,
+        id: activeEntryId,
       };
       const nextEducation = editingId
         ? current.education.map((item) => item.id === editingId ? entry : item)
         : [...(current.education || []), entry];
       await updateResumeSection(resumeId, "education", nextEducation);
+      await updateResumeFormatting(resumeId, formatting);
       setEducationItems(nextEducation);
       queuePopup("Saved", editingId ? "Education updated" : "Education added");
       resetForm();
@@ -349,7 +358,10 @@ const EditEducation = () => {
             <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
               INSTITUTION NAME *
             </Text>
-            <TextInput
+            <ResumeTextInput
+              formattingKey={`education.${activeEntryId}.school`}
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
               value={formData.school}
               onChangeText={(v) => handleChange("school", v)}
               placeholder="e.g. Stanford University"
@@ -373,10 +385,39 @@ const EditEducation = () => {
             <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
               DEGREE / MAJOR *
             </Text>
-            <TextInput
+            <ResumeTextInput
+              formattingKey={`education.${activeEntryId}.degree`}
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
               value={formData.degree}
               onChangeText={(v) => handleChange("degree", v)}
               placeholder="e.g. BS in Computer Science"
+              placeholderTextColor={T.placeholder}
+              style={{
+                backgroundColor: T.fieldBg,
+                borderWidth: 1,
+                borderColor: T.fieldBorder,
+                borderRadius: 16,
+                paddingHorizontal: 16,
+                paddingVertical: 14,
+                fontSize: 15,
+                fontWeight: "600",
+                color: T.ink,
+              }}
+            />
+          </View>
+
+          <View>
+            <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
+              FIELD OF STUDY
+            </Text>
+            <ResumeTextInput
+              formattingKey={`education.${activeEntryId}.field`}
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
+              value={formData.field}
+              onChangeText={(v) => handleChange("field", v)}
+              placeholder="e.g. Computer Science"
               placeholderTextColor={T.placeholder}
               style={{
                 backgroundColor: T.fieldBg,
@@ -398,7 +439,10 @@ const EditEducation = () => {
               <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                 START DATE *
               </Text>
-              <TextInput
+              <ResumeTextInput
+                formattingKey={`education.${activeEntryId}.startDate`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
                 value={formData.startDate}
                 onChangeText={(v) => handleChange("startDate", v)}
                 placeholder="e.g. 2018"
@@ -421,7 +465,10 @@ const EditEducation = () => {
               <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                 END DATE (OR EXPECTED) *
               </Text>
-              <TextInput
+              <ResumeTextInput
+                formattingKey={`education.${activeEntryId}.endDate`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
                 value={formData.endDate}
                 onChangeText={(v) => handleChange("endDate", v)}
                 placeholder="e.g. 2022"
@@ -446,7 +493,10 @@ const EditEducation = () => {
             <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
               GPA (OPTIONAL)
             </Text>
-            <TextInput
+            <ResumeTextInput
+              formattingKey={`education.${activeEntryId}.gpa`}
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
               value={formData.gpa}
               onChangeText={(v) => handleChange("gpa", v)}
               placeholder="e.g. 3.8 / 4.0"
@@ -461,6 +511,36 @@ const EditEducation = () => {
                 fontSize: 15,
                 fontWeight: "600",
                 color: T.ink,
+              }}
+            />
+          </View>
+
+          <View>
+            <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
+              ACHIEVEMENTS
+            </Text>
+            <ResumeTextInput
+              formattingKey={`education.${activeEntryId}.achievements`}
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
+              value={formData.achievements}
+              onChangeText={(v) => handleChange("achievements", v)}
+              placeholder="Awards, honors, or academic achievements"
+              placeholderTextColor={T.placeholder}
+              multiline
+              numberOfLines={3}
+              style={{
+                backgroundColor: T.fieldBg,
+                borderWidth: 1,
+                borderColor: T.fieldBorder,
+                borderRadius: 16,
+                paddingHorizontal: 16,
+                paddingVertical: 14,
+                fontSize: 15,
+                fontWeight: "600",
+                color: T.ink,
+                minHeight: 90,
+                textAlignVertical: "top",
               }}
             />
           </View>

@@ -41,10 +41,7 @@ export default function HomeScreen() {
           <Text style={{ fontSize: 28, fontWeight: '800', color: T.ink, letterSpacing: -0.5 }}>My Resumes</Text>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7, backgroundColor: '#FFF0D9' }}>
-              <MaterialIcons name="local-fire-department" size={18} color={T.orange} />
-              <Text style={{ fontSize: 15, fontWeight: '800', color: T.orange }}>{streakCount}</Text>
-            </View>
+
 
             {/* Avatar Photo with Gradient Ring */}
             <View style={{ width: 44, height: 44, borderRadius: 22, padding: 2.5, backgroundColor: T.green }}>

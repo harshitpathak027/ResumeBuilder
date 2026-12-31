@@ -1,12 +1,14 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { Animated, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Animated, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { useEffect, useRef, useState } from "react";
 import LottieView from "lottie-react-native";
+import ResumeTextInput from "../../../components/ResumeTextInput";
 import { getResumeDraft, saveResumeDraft } from "../../../utils/resumeDraftStorage";
-import { getResumeById, updateResumeSection } from "../../../utils/resumeStorage";
+import { getResumeById, updateResumeFormatting, updateResumeSection } from "../../../utils/resumeStorage";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import BookLoader from "../../../components/screen/BookLoader";
+import useResumeFormatting from "../../../hooks/useResumeFormatting";
 
 const T = {
   blue: "#3B82F6",
@@ -27,6 +29,7 @@ const EditProfileInformation = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [queuedPopup, setQueuedPopup] = useState(null);
+  const { formatting, setFormatting, onFormattingChange } = useResumeFormatting();
 
   const [formData, setFormData] = useState({
     firstName: "",
@@ -103,6 +106,7 @@ const EditProfileInformation = () => {
 
     try {
       const resume = await getResumeById(resumeId);
+      setFormatting(resume?.formatting || {});
       if (resume?.personal) {
         const data = resume.personal;
         setFormData({
@@ -139,12 +143,14 @@ const EditProfileInformation = () => {
           title: String(Array.isArray(resumeTitle) ? resumeTitle[0] : resumeTitle || "My Resume").trim() || "My Resume",
           templateId: Number(Array.isArray(templateId) ? templateId[0] : templateId) || null,
           personal: formData,
+          formatting,
         });
         router.replace({ pathname: "/template/[id]", params: { id: String(draft.templateId), draft: "true", name: draft.title } });
         return;
       }
 
       await updateResumeSection(targetResumeId, "personal", formData);
+      await updateResumeFormatting(targetResumeId, formatting);
       queuePopup("Saved", "Profile updated");
       handleBack();
     } catch (error) {
@@ -158,6 +164,7 @@ const EditProfileInformation = () => {
     if (!resumeId) {
       getResumeDraft().then((draft) => {
         if (draft.personal) setFormData(draft.personal);
+        setFormatting(draft.formatting || {});
       });
       setLoading(false);
       return;
@@ -228,7 +235,10 @@ const EditProfileInformation = () => {
             <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
               FIRST NAME *
             </Text>
-            <TextInput
+            <ResumeTextInput
+              formattingKey="personal.firstName"
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
               value={formData.firstName}
               onChangeText={(v) => handleChange("firstName", v)}
               placeholder="e.g. John"
@@ -252,7 +262,10 @@ const EditProfileInformation = () => {
             <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
               LAST NAME *
             </Text>
-            <TextInput
+            <ResumeTextInput
+              formattingKey="personal.lastName"
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
               value={formData.lastName}
               onChangeText={(v) => handleChange("lastName", v)}
               placeholder="e.g. Doe"
@@ -276,7 +289,10 @@ const EditProfileInformation = () => {
             <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
               EMAIL ADDRESS *
             </Text>
-            <TextInput
+            <ResumeTextInput
+              formattingKey="personal.email"
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
               value={formData.email}
               onChangeText={(v) => handleChange("email", v)}
               placeholder="hello@resumeduo.com"
@@ -302,7 +318,10 @@ const EditProfileInformation = () => {
             <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
               PHONE NUMBER
             </Text>
-            <TextInput
+            <ResumeTextInput
+              formattingKey="personal.phone"
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
               value={formData.phone}
               onChangeText={(v) => handleChange("phone", v)}
               placeholder="+1 (555) 000-0000"
@@ -327,7 +346,10 @@ const EditProfileInformation = () => {
             <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
               LOCATION
             </Text>
-            <TextInput
+            <ResumeTextInput
+              formattingKey="personal.location"
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
               value={formData.location}
               onChangeText={(v) => handleChange("location", v)}
               placeholder="e.g. San Francisco, CA"
@@ -351,10 +373,40 @@ const EditProfileInformation = () => {
             <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
               LINKEDIN URL
             </Text>
-            <TextInput
+            <ResumeTextInput
+              formattingKey="personal.linkedinUrl"
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
               value={formData.linkedinUrl}
               onChangeText={(v) => handleChange("linkedinUrl", v)}
               placeholder="linkedin.com/in/johndoe"
+              placeholderTextColor={T.placeholder}
+              autoCapitalize="none"
+              style={{
+                backgroundColor: T.fieldBg,
+                borderWidth: 1,
+                borderColor: T.fieldBorder,
+                borderRadius: 16,
+                paddingHorizontal: 16,
+                paddingVertical: 14,
+                fontSize: 15,
+                fontWeight: "600",
+                color: T.ink,
+              }}
+            />
+          </View>
+
+          <View>
+            <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
+              WEBSITE URL
+            </Text>
+            <ResumeTextInput
+              formattingKey="personal.websiteUrl"
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
+              value={formData.websiteUrl}
+              onChangeText={(v) => handleChange("websiteUrl", v)}
+              placeholder="yourwebsite.com"
               placeholderTextColor={T.placeholder}
               autoCapitalize="none"
               style={{
@@ -376,7 +428,10 @@ const EditProfileInformation = () => {
             <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
               PROFESSIONAL SUMMARY
             </Text>
-            <TextInput
+            <ResumeTextInput
+              formattingKey="personal.professionalSummary"
+              formatting={formatting.fields}
+              onFormattingChange={onFormattingChange}
               value={formData.professionalSummary}
               onChangeText={(v) => handleChange("professionalSummary", v)}
               placeholder="Brief summary about your skills and goals..."

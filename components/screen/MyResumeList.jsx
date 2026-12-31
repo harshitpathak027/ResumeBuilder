@@ -8,6 +8,7 @@ import * as Sharing from "expo-sharing";
 import { showErrorMessage } from "../../utils/errorMessageBus";
 import { getResumes, deleteResume as deleteStoredResume } from "../../utils/resumeStorage";
 import { buildResumePreviewHtml } from "../../utils/resumePreview";
+import { RESUME_TEMPLATES } from "../../constants/templates";
 
 const T = {
     blue: "#3B82F6",
@@ -74,12 +75,14 @@ const MyResumeList = ({ setResumeItem }) => {
     );
 
     const openResumeWorkspace = (resume) => {
-        const templateId = resume?.template?.id;
-        const templateName = resume?.template?.name || "Resume";
-        if (!templateId) {
+        const templateId = Number(resume?.template?.id ?? resume?.templateId);
+        if (!Number.isInteger(templateId) || templateId <= 0) {
             showErrorMessage("Error", "Template information missing for this resume");
             return;
         }
+        const templateName = resume?.template?.name
+            || RESUME_TEMPLATES.find((template) => template.id === templateId)?.name
+            || "Resume";
         router.push({ pathname: "/template/[id]", params: { id: String(templateId), name: String(templateName), resumeId: String(resume.id) } });
     };
 

@@ -1,12 +1,14 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Animated, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Animated, Platform, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import LottieView from "lottie-react-native";
 import BookLoader from "../../../components/screen/BookLoader";
+import ResumeTextInput from "../../../components/ResumeTextInput";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import { getResumeDraft, saveResumeDraft } from "../../../utils/resumeDraftStorage";
-import { getResumeById, updateResumeSection } from "../../../utils/resumeStorage";
+import { getResumeById, updateResumeFormatting, updateResumeSection } from "../../../utils/resumeStorage";
+import useResumeFormatting from "../../../hooks/useResumeFormatting";
 
 const T = {
   blue: "#3B82F6",
@@ -35,9 +37,12 @@ const EditProjects = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [newEntryId, setNewEntryId] = useState(() => `project-${Date.now()}`);
   const [projects, setProjects] = useState([]);
   const [queuedPopup, setQueuedPopup] = useState(null);
   const scrollRef = useRef(null);
+  const { formatting, setFormatting, onFormattingChange } = useResumeFormatting();
+  const activeEntryId = editingId || newEntryId;
 
   const [formData, setFormData] = useState({
     projectName: "",
@@ -109,12 +114,14 @@ const EditProjects = () => {
       sortOrder: 0,
     });
     setEditingId(null);
+    setNewEntryId(`project-${Date.now()}`);
   };
 
   const fetchProjects = async () => {
     if (isDraft) {
       const draft = await getResumeDraft();
       setProjects(draft.projects || []);
+      setFormatting(draft.formatting || {});
       setLoading(false);
       return;
     }
@@ -126,6 +133,7 @@ const EditProjects = () => {
     try {
       const resume = await getResumeById(resumeId);
       setProjects(resume?.projects || []);
+      setFormatting(resume?.formatting || {});
     } catch (error) {
       queuePopup("Error", error?.message || "Could not load projects");
     } finally {
@@ -155,8 +163,8 @@ const EditProjects = () => {
         const current = await getResumeDraft();
         const nextProjects = editingId
           ? current.projects.map((item) => (item.id === editingId ? { ...formData, id: editingId } : item))
-          : [...(current.projects || []), { ...formData, id: `project-${Date.now()}` }];
-        await saveResumeDraft({ projects: nextProjects });
+          : [...(current.projects || []), { ...formData, id: newEntryId }];
+        await saveResumeDraft({ projects: nextProjects, formatting });
         setProjects(nextProjects);
         resetForm();
         setShowAddForm(false);
@@ -174,12 +182,13 @@ const EditProjects = () => {
         liveUrl: formData.liveUrl || "",
         repoUrl: formData.repoUrl || "",
         sortOrder: 0,
-        id: editingId || `project-${Date.now()}`,
+        id: activeEntryId,
       };
       const nextProjects = editingId
         ? current.projects.map((item) => item.id === editingId ? entry : item)
         : [...(current.projects || []), entry];
       await updateResumeSection(resumeId, "projects", nextProjects);
+      await updateResumeFormatting(resumeId, formatting);
       setProjects(nextProjects);
       queuePopup("Saved", editingId ? "Project updated" : "Project added");
       resetForm();
@@ -438,7 +447,10 @@ const EditProjects = () => {
               <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                 PROJECT NAME *
               </Text>
-              <TextInput
+              <ResumeTextInput
+                formattingKey={`projects.${activeEntryId}.projectName`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
                 value={formData.projectName}
                 onChangeText={(v) => handleChange("projectName", v)}
                 placeholder="e.g. Portfolio Website"
@@ -462,7 +474,10 @@ const EditProjects = () => {
               <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                 TECHNOLOGIES USED *
               </Text>
-              <TextInput
+              <ResumeTextInput
+                formattingKey={`projects.${activeEntryId}.technologies`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
                 value={formData.technologies}
                 onChangeText={(v) => handleChange("technologies", v)}
                 placeholder="e.g. React, Node.js, Tailwind"
@@ -487,7 +502,10 @@ const EditProjects = () => {
                 <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                   START DATE *
                 </Text>
-                <TextInput
+                <ResumeTextInput
+                  formattingKey={`projects.${activeEntryId}.startDate`}
+                  formatting={formatting.fields}
+                  onFormattingChange={onFormattingChange}
                   value={formData.startDate}
                   onChangeText={(v) => handleChange("startDate", v)}
                   placeholder="e.g. Jan 2023"
@@ -510,7 +528,10 @@ const EditProjects = () => {
                 <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                   END DATE *
                 </Text>
-                <TextInput
+                <ResumeTextInput
+                  formattingKey={`projects.${activeEntryId}.endDate`}
+                  formatting={formatting.fields}
+                  onFormattingChange={onFormattingChange}
                   value={formData.endDate}
                   onChangeText={(v) => handleChange("endDate", v)}
                   placeholder="e.g. Mar 2023"
@@ -535,7 +556,10 @@ const EditProjects = () => {
               <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                 PROJECT DESCRIPTION *
               </Text>
-              <TextInput
+              <ResumeTextInput
+                formattingKey={`projects.${activeEntryId}.description`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
                 value={formData.description}
                 onChangeText={(v) => handleChange("description", v)}
                 placeholder="Describe what you built and your impact..."
@@ -563,7 +587,10 @@ const EditProjects = () => {
               <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                 LIVE DEMO URL (OPTIONAL)
               </Text>
-              <TextInput
+              <ResumeTextInput
+                formattingKey={`projects.${activeEntryId}.liveUrl`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
                 value={formData.liveUrl}
                 onChangeText={(v) => handleChange("liveUrl", v)}
                 placeholder="https://yourproject.com"
@@ -588,7 +615,10 @@ const EditProjects = () => {
               <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                 REPOSITORY URL (OPTIONAL)
               </Text>
-              <TextInput
+              <ResumeTextInput
+                formattingKey={`projects.${activeEntryId}.repoUrl`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
                 value={formData.repoUrl}
                 onChangeText={(v) => handleChange("repoUrl", v)}
                 placeholder="https://github.com/username/repo"

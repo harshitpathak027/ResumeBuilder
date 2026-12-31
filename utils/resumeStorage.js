@@ -55,3 +55,9 @@ export const updateResumeSection = async (id, section, value) => {
   if (!resume) throw new Error('Resume not found on this device');
   return saveResume({ ...resume, [section]: value });
 };
+
+export const updateResumeFormatting = async (id, formatting) => {
+  const resume = await getResumeById(id);
+  if (!resume) throw new Error('Resume not found on this device');
+  return saveResume({ ...resume, formatting });
+};

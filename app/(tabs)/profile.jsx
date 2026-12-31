@@ -121,23 +121,23 @@ export default function ProfileScreen() {
           </Text>
 
           {/* Premium Tag Badge */}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              backgroundColor: T.yellow,
-              paddingHorizontal: 12,
-              paddingVertical: 5,
-              borderRadius: 12,
-              marginTop: 10,
-            }}
-          >
-            <MaterialIcons name="crown" size={16} color="#FFFFFF" />
-            <Text style={{ fontSize: 11, fontWeight: "900", letterSpacing: 0.8, color: "#FFFFFF", textTransform: "uppercase" }}>
-              PREMIUM
-            </Text>
-          </View>
+            {/* <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                backgroundColor: T.yellow,
+                paddingHorizontal: 12,
+                paddingVertical: 5,
+                borderRadius: 12,
+                marginTop: 10,
+              }}
+            >
+              <MaterialIcons name="crown" size={16} color="#FFFFFF" />
+              <Text style={{ fontSize: 11, fontWeight: "900", letterSpacing: 0.8, color: "#FFFFFF", textTransform: "uppercase" }}>
+                PREMIUM
+              </Text>
+            </View> */}
         </View>
 
         {/* Account List Section */}

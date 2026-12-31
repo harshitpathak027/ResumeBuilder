@@ -1,12 +1,14 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Animated, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Animated, Platform, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import LottieView from "lottie-react-native";
 import BookLoader from "../../../components/screen/BookLoader";
+import ResumeTextInput from "../../../components/ResumeTextInput";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import { getResumeDraft, saveResumeDraft } from "../../../utils/resumeDraftStorage";
-import { getResumeById, updateResumeSection } from "../../../utils/resumeStorage";
+import { getResumeById, updateResumeFormatting, updateResumeSection } from "../../../utils/resumeStorage";
+import useResumeFormatting from "../../../hooks/useResumeFormatting";
 
 const T = {
   blue: "#3B82F6",
@@ -33,9 +35,12 @@ const EditWorkExperience = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [newEntryId, setNewEntryId] = useState(() => `experience-${Date.now()}`);
   const [experienceItems, setExperienceItems] = useState([]);
   const [queuedPopup, setQueuedPopup] = useState(null);
   const scrollRef = useRef(null);
+  const { formatting, setFormatting, onFormattingChange } = useResumeFormatting();
+  const activeEntryId = editingId || newEntryId;
 
   const [formData, setFormData] = useState({
     jobTitle: "",
@@ -105,12 +110,14 @@ const EditWorkExperience = () => {
       description: "",
     });
     setEditingId(null);
+    setNewEntryId(`experience-${Date.now()}`);
   };
 
   const fetchWorkExperience = async () => {
     if (isDraft) {
       const draft = await getResumeDraft();
       setExperienceItems(draft.experience || []);
+      setFormatting(draft.formatting || {});
       setLoading(false);
       return;
     }
@@ -122,6 +129,7 @@ const EditWorkExperience = () => {
     try {
       const resume = await getResumeById(resumeId);
       setExperienceItems(resume?.experience || []);
+      setFormatting(resume?.formatting || {});
     } catch (error) {
       queuePopup("Error", error?.message || "Could not load work experience");
     } finally {
@@ -151,8 +159,8 @@ const EditWorkExperience = () => {
         const current = await getResumeDraft();
         const nextExperience = editingId
           ? current.experience.map((item) => (item.id === editingId ? { ...formData, id: editingId } : item))
-          : [...(current.experience || []), { ...formData, id: `experience-${Date.now()}` }];
-        await saveResumeDraft({ experience: nextExperience });
+          : [...(current.experience || []), { ...formData, id: newEntryId }];
+        await saveResumeDraft({ experience: nextExperience, formatting });
         setExperienceItems(nextExperience);
         resetForm();
         setShowAddForm(false);
@@ -170,12 +178,13 @@ const EditWorkExperience = () => {
         isCurrent: formData.isCurrent,
         description: formData.description,
         sortOrder: 0,
-        id: editingId || `experience-${Date.now()}`,
+        id: activeEntryId,
       };
       const nextExperience = editingId
         ? current.experience.map((item) => item.id === editingId ? entry : item)
         : [...(current.experience || []), entry];
       await updateResumeSection(resumeId, "experience", nextExperience);
+      await updateResumeFormatting(resumeId, formatting);
       setExperienceItems(nextExperience);
       queuePopup("Saved", editingId ? "Position updated" : "Position added");
       resetForm();
@@ -432,7 +441,10 @@ const EditWorkExperience = () => {
               <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                 COMPANY NAME *
               </Text>
-              <TextInput
+              <ResumeTextInput
+                formattingKey={`experience.${activeEntryId}.company`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
                 value={formData.company}
                 onChangeText={(v) => handleChange("company", v)}
                 placeholder="e.g. Google"
@@ -456,10 +468,39 @@ const EditWorkExperience = () => {
               <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                 ROLE / TITLE *
               </Text>
-              <TextInput
+              <ResumeTextInput
+                formattingKey={`experience.${activeEntryId}.jobTitle`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
                 value={formData.jobTitle}
                 onChangeText={(v) => handleChange("jobTitle", v)}
                 placeholder="e.g. UX Designer"
+                placeholderTextColor={T.placeholder}
+                style={{
+                  backgroundColor: T.fieldBg,
+                  borderWidth: 1,
+                  borderColor: T.fieldBorder,
+                  borderRadius: 16,
+                  paddingHorizontal: 16,
+                  paddingVertical: 14,
+                  fontSize: 15,
+                  fontWeight: "600",
+                  color: T.ink,
+                }}
+              />
+            </View>
+
+            <View>
+              <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
+                LOCATION
+              </Text>
+              <ResumeTextInput
+                formattingKey={`experience.${activeEntryId}.location`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
+                value={formData.location}
+                onChangeText={(v) => handleChange("location", v)}
+                placeholder="e.g. San Francisco, CA"
                 placeholderTextColor={T.placeholder}
                 style={{
                   backgroundColor: T.fieldBg,
@@ -481,7 +522,10 @@ const EditWorkExperience = () => {
                 <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                   START DATE *
                 </Text>
-                <TextInput
+                <ResumeTextInput
+                  formattingKey={`experience.${activeEntryId}.startDate`}
+                  formatting={formatting.fields}
+                  onFormattingChange={onFormattingChange}
                   value={formData.startDate}
                   onChangeText={(v) => handleChange("startDate", v)}
                   placeholder="e.g. Jan 2022"
@@ -504,7 +548,10 @@ const EditWorkExperience = () => {
                 <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                   END DATE *
                 </Text>
-                <TextInput
+                <ResumeTextInput
+                  formattingKey={`experience.${activeEntryId}.endDate`}
+                  formatting={formatting.fields}
+                  onFormattingChange={onFormattingChange}
                   value={formData.endDate}
                   onChangeText={(v) => handleChange("endDate", v)}
                   placeholder="e.g. Present"
@@ -529,7 +576,10 @@ const EditWorkExperience = () => {
               <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 6 }}>
                 JOB DESCRIPTION *
               </Text>
-              <TextInput
+              <ResumeTextInput
+                formattingKey={`experience.${activeEntryId}.description`}
+                formatting={formatting.fields}
+                onFormattingChange={onFormattingChange}
                 value={formData.description}
                 onChangeText={(v) => handleChange("description", v)}
                 placeholder="Tell us about your achievements..."

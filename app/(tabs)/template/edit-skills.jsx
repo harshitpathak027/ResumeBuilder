@@ -1,11 +1,13 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Animated, ScrollView, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Animated, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import LottieView from "lottie-react-native";
+import ResumeTextInput from "../../../components/ResumeTextInput";
 import { showErrorMessage } from "../../../utils/errorMessageBus";
 import { getResumeDraft, saveResumeDraft } from "../../../utils/resumeDraftStorage";
-import { getResumeById, updateResumeSection } from "../../../utils/resumeStorage";
+import { getResumeById, updateResumeFormatting, updateResumeSection } from "../../../utils/resumeStorage";
+import useResumeFormatting from "../../../hooks/useResumeFormatting";
 
 const T = {
   blue: "#3B82F6",
@@ -26,8 +28,12 @@ const EditSkills = () => {
   const [saving, setSaving] = useState(false);
   const [skills, setSkills] = useState([]);
   const [skillName, setSkillName] = useState("");
+  const [newSkillId, setNewSkillId] = useState(() => `skill-${Date.now()}`);
+  const [editingSkillId, setEditingSkillId] = useState(null);
   const { resumeId, draft: draftParam } = useLocalSearchParams();
   const isDraft = !resumeId || draftParam === "true";
+  const { formatting, setFormatting, onFormattingChange } = useResumeFormatting();
+  const activeSkillId = editingSkillId || newSkillId;
 
   const popularSuggestions = ["Figma", "Wireframing", "User Testing", "React Native", "TypeScript"];
   const progressAnim = useRef(new Animated.Value(0)).current;
@@ -48,11 +54,13 @@ const EditSkills = () => {
       if (isDraft) {
         const draft = await getResumeDraft();
         setSkills(draft.skills || []);
+        setFormatting(draft.formatting || {});
         return;
       }
       try {
         const resume = await getResumeById(resumeId);
         setSkills(resume?.skills || []);
+        setFormatting(resume?.formatting || {});
       } catch (error) {
         showErrorMessage("Error", error.message || "Could not load skills");
       }
@@ -63,15 +71,27 @@ const EditSkills = () => {
   const addSkill = (name = skillName) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    if (skills.some((skill) => skill.name.toLowerCase() === trimmed.toLowerCase())) {
+    if (skills.some((skill) => skill.id !== editingSkillId && skill.name.toLowerCase() === trimmed.toLowerCase())) {
       setSkillName("");
       return;
     }
-    setSkills((current) => [...current, { id: `skill-${Date.now()}`, name: trimmed, category: "General", rating: 4 }]);
+    if (editingSkillId) {
+      setSkills((current) => current.map((skill) => skill.id === editingSkillId ? { ...skill, name: trimmed } : skill));
+    } else {
+      setSkills((current) => [...current, { id: newSkillId, name: trimmed, category: "General", rating: 4 }]);
+    }
     setSkillName("");
+    setEditingSkillId(null);
+    setNewSkillId(`skill-${Date.now()}`);
   };
 
-  const removeSkill = (id) => setSkills((current) => current.filter((skill) => skill.id !== id));
+  const removeSkill = (id) => {
+    setSkills((current) => current.filter((skill) => skill.id !== id));
+    if (editingSkillId === id) {
+      setEditingSkillId(null);
+      setSkillName("");
+    }
+  };
 
   const handleSaveSkills = async () => {
     if (!skills.length) {
@@ -81,13 +101,14 @@ const EditSkills = () => {
     setSaving(true);
     try {
       if (isDraft) {
-        await saveResumeDraft({ skills });
+        await saveResumeDraft({ skills, formatting });
         const draft = await getResumeDraft();
         router.replace({ pathname: "/template/[id]", params: { id: String(draft.templateId), draft: "true", name: draft.title } });
         return;
       }
 
       await updateResumeSection(resumeId, "skills", skills);
+      await updateResumeFormatting(resumeId, formatting);
       router.back();
     } catch (error) {
       showErrorMessage("Save failed", error.message || "Could not save skills");
@@ -162,10 +183,13 @@ const EditSkills = () => {
 
         {/* Input Box & Plus Button Row */}
         <Text style={{ fontSize: 11, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: T.caps, marginBottom: 8 }}>
-          ADD A SKILL
+          {editingSkillId ? "EDIT SKILL" : "ADD A SKILL"}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 24 }}>
-          <TextInput
+          <ResumeTextInput
+            formattingKey={`skills.${activeSkillId}.name`}
+            formatting={formatting.fields}
+            onFormattingChange={onFormattingChange}
             value={skillName}
             onChangeText={setSkillName}
             onSubmitEditing={() => addSkill()}
@@ -196,7 +220,7 @@ const EditSkills = () => {
               justifyContent: "center",
             }}
           >
-            <MaterialIcons name="add" size={26} color="#FFFFFF" />
+            <MaterialIcons name={editingSkillId ? "check" : "add"} size={26} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
 
@@ -223,6 +247,15 @@ const EditSkills = () => {
                   }}
                 >
                   <Text style={{ fontSize: 14, fontWeight: "700", color: T.ink }}>{skill.name}</Text>
+                  <TouchableOpacity
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    onPress={() => {
+                      setSkillName(skill.name);
+                      setEditingSkillId(skill.id);
+                    }}
+                  >
+                    <MaterialIcons name="edit" size={16} color={T.blue} />
+                  </TouchableOpacity>
                   <TouchableOpacity hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} onPress={() => removeSkill(skill.id)}>
                     <MaterialIcons name="close" size={16} color={T.caps} />
                   </TouchableOpacity>

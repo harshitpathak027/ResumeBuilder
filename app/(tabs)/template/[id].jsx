@@ -32,8 +32,15 @@ const T = {
   disabledBorder: "#C8CBD0",
 };
 
+const normalizeTemplateId = (value) => {
+  const rawValue = Array.isArray(value) ? value[0] : value;
+  if (rawValue === null || rawValue === undefined || String(rawValue).trim() === "") return null;
+  const templateId = Number(rawValue);
+  return Number.isInteger(templateId) && templateId > 0 ? templateId : null;
+};
+
 const TemplateDetail = () => {
-  const { id, name, description, resumeId: routeResumeId, draft: draftParam } = useLocalSearchParams();
+  const { id, name, description, templateId: routeTemplateId, resumeId: routeResumeId, draft: draftParam } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const parsedRouteResumeId = Array.isArray(routeResumeId) ? Number(routeResumeId[0]) : Number(routeResumeId);
@@ -50,7 +57,27 @@ const TemplateDetail = () => {
   const templateDescription = Array.isArray(description) ? description[0] : description;
   const [resumeTitle, setResumeTitle] = useState(templateName ? `${templateName} Resume` : "My Resume");
 
-  const parsedTemplateId = Array.isArray(id) ? Number(id[0]) : Number(id);
+  const parsedTemplateId = normalizeTemplateId(id) ?? normalizeTemplateId(routeTemplateId);
+  const routeTemplate = RESUME_TEMPLATES.find(
+    (template) => template.name.toLowerCase() === String(templateName || "").trim().toLowerCase()
+  );
+  const resolveTemplateId = useCallback((savedDraft) => {
+    const titleWithoutResumeSuffix = String(savedDraft?.title || "")
+      .trim()
+      .replace(/\s+resume$/i, "");
+    const titleTemplate = RESUME_TEMPLATES.find(
+      (template) => template.name.toLowerCase() === titleWithoutResumeSuffix.toLowerCase()
+    );
+
+    return (
+      parsedTemplateId
+      ?? normalizeTemplateId(savedDraft?.templateId)
+      ?? normalizeTemplateId(savedDraft?.template?.id)
+      ?? titleTemplate?.id
+      ?? routeTemplate?.id
+      ?? null
+    );
+  }, [parsedTemplateId, routeTemplate]);
 
   const isSectionComplete = (sectionName, currentDraft) => {
     if (sectionName === "personal-information") {
@@ -63,22 +90,37 @@ const TemplateDetail = () => {
   useFocusEffect(
     useCallback(() => {
       const loadProgress = async () => {
-        let nextDraft;
-        if (isDraftFlow) {
-          nextDraft = await getResumeDraft();
-        } else if (resumeId) {
-          nextDraft = await getResumeById(resumeId);
-          if (!nextDraft) throw new Error("Resume not found on this device");
-          setResumeTitle(nextDraft.title || "My Resume");
-        } else {
-          return;
+        try {
+          let nextDraft;
+          if (isDraftFlow) {
+            nextDraft = await getResumeDraft();
+            const templateId = resolveTemplateId(nextDraft);
+            const selectedTemplate = RESUME_TEMPLATES.find((template) => template.id === templateId);
+            if (templateId && (
+              normalizeTemplateId(nextDraft.templateId) !== templateId
+              || normalizeTemplateId(nextDraft.template?.id) !== templateId
+            )) {
+              nextDraft = await saveResumeDraft({
+                templateId,
+                ...(selectedTemplate ? { template: selectedTemplate } : {}),
+              });
+            }
+          } else if (resumeId) {
+            nextDraft = await getResumeById(resumeId);
+            if (!nextDraft) throw new Error("Resume not found on this device");
+            setResumeTitle(nextDraft.title || "My Resume");
+          } else {
+            return;
+          }
+          setDraft(nextDraft);
+          const completed = ["personal-information", "education", "experience", "skills", "projects"].filter((section) => isSectionComplete(section, nextDraft)).length;
+          Animated.timing(progressValue, { toValue: completed / 5, duration: 650, useNativeDriver: false }).start();
+        } catch (error) {
+          showErrorMessage("Could not load resume progress", error?.message || "Please try again");
         }
-        setDraft(nextDraft);
-        const completed = ["personal-information", "education", "experience", "skills", "projects"].filter((section) => isSectionComplete(section, nextDraft)).length;
-        Animated.timing(progressValue, { toValue: completed / 5, duration: 650, useNativeDriver: false }).start();
       };
       loadProgress();
-    }, [isDraftFlow, progressValue, resumeId])
+    }, [isDraftFlow, progressValue, resolveTemplateId, resumeId])
   );
 
   const handlePreview = async () => {
@@ -136,22 +178,19 @@ const TemplateDetail = () => {
   };
 
   const createResumeRecord = async (title) => {
-    if (!Number.isFinite(parsedTemplateId) || parsedTemplateId <= 0) {
-      showErrorMessage("Error", "Invalid template selected");
-      return null;
-    }
-
     setCreatingResume(true);
     try {
       const currentDraft = await getResumeDraft();
+      const templateId = resolveTemplateId(currentDraft) ?? normalizeTemplateId(draft?.templateId);
+      if (!templateId) throw new Error("The selected template is invalid. Please choose a template again.");
       const createdResumeId = String(Date.now());
-      const selectedTemplate = RESUME_TEMPLATES.find((template) => template.id === parsedTemplateId);
+      const selectedTemplate = RESUME_TEMPLATES.find((template) => template.id === templateId);
       const resume = {
         ...currentDraft,
         id: createdResumeId,
         title,
-        templateId: parsedTemplateId,
-        template: selectedTemplate || { id: parsedTemplateId, name: String(templateName || "Resume") },
+        templateId,
+        template: selectedTemplate || { id: templateId, name: String(templateName || "Resume") },
       };
       await saveResume(resume);
       setResumeId(Number(createdResumeId));
@@ -241,21 +280,34 @@ const TemplateDetail = () => {
       return;
     }
 
-    await saveResumeDraft({
-      title: trimmedTitle,
-      templateId: parsedTemplateId,
-    });
-    router.replace({
-      pathname: "/template/[id]",
-      params: {
-        id: String(parsedTemplateId),
-        name: String(templateName || "Resume"),
-        description: String(templateDescription || ""),
-        draft: "true",
-        templateId: String(parsedTemplateId),
-        resumeTitle: trimmedTitle,
-      },
-    });
+    try {
+      const currentDraft = await getResumeDraft();
+      const templateId = resolveTemplateId(currentDraft) ?? normalizeTemplateId(draft?.templateId);
+      if (!templateId) {
+        showErrorMessage("Choose a template", "Select a resume template before continuing");
+        return;
+      }
+
+      const selectedTemplate = RESUME_TEMPLATES.find((template) => template.id === templateId);
+      await saveResumeDraft({
+        title: trimmedTitle,
+        templateId,
+        ...(selectedTemplate ? { template: selectedTemplate } : {}),
+      });
+      router.replace({
+        pathname: "/template/[id]",
+        params: {
+          id: String(templateId),
+          name: String(templateName || "Resume"),
+          description: String(templateDescription || ""),
+          draft: "true",
+          templateId: String(templateId),
+          resumeTitle: trimmedTitle,
+        },
+      });
+    } catch (error) {
+      showErrorMessage("Could not save resume draft", error?.message || "Please try again");
+    }
   };
 
   const handleSectionPress = async (tab) => {
@@ -288,8 +340,8 @@ const TemplateDetail = () => {
     }
     setCreatingResume(true);
     try {
-      const templateId = Number(parsedTemplateId);
-      if (!Number.isFinite(templateId) || templateId <= 0) throw new Error("The selected template is invalid. Please choose a template again.");
+      const templateId = resolveTemplateId(currentDraft) ?? normalizeTemplateId(draft?.templateId);
+      if (!templateId) throw new Error("The selected template is invalid. Please choose a template again.");
       const selectedTemplate = RESUME_TEMPLATES.find((template) => template.id === templateId);
       await saveResume({
         ...currentDraft,
@@ -550,7 +602,7 @@ const TemplateDetail = () => {
                   height: 44,
                   flexDirection: "row",
                   alignItems: "center",
-                  justify: "center",
+                  justifyContent: "center",
                   borderRadius: 16,
                   borderWidth: 1,
                   borderColor: T.fieldBorder,
@@ -569,7 +621,7 @@ const TemplateDetail = () => {
                   height: 44,
                   flexDirection: "row",
                   alignItems: "center",
-                  justify: "center",
+                  justifyContent: "center",
                   borderRadius: 16,
                   backgroundColor: T.blue,
                 }}

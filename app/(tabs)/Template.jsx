@@ -4,7 +4,9 @@ import { triggerVibration } from "../../components/constant/vibration";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ShimmerCard from "../../components/ui/ShimmerCard";
 import { useRouter } from "expo-router";
-import { RESUME_TEMPLATES } from "../../constants/templates";
+import { SELECTABLE_RESUME_TEMPLATES } from "../../constants/templates";
+import { showErrorMessage } from "../../utils/errorMessageBus";
+import { saveResumeDraft } from "../../utils/resumeDraftStorage";
 
 const T = {
     green: "#58CC02",
@@ -27,13 +29,17 @@ const Template = () => {
     const [error, setError] = useState("");
     const router = useRouter();
     const shimmerValue = useRef(new Animated.Value(0)).current;
-    const shimmerItems = useMemo(() => Array.from({ length: 4 }, (_, index) => index), []);
+    const shimmerItems = useMemo(() => Array.from({ length: SELECTABLE_RESUME_TEMPLATES.length }, (_, index) => index), []);
 
     const fetchTemplates = useCallback(async () => {
         setLoading(true);
         setError("");
-        setTemplates(RESUME_TEMPLATES);
-        setSelectedTemplateId((current) => current ?? RESUME_TEMPLATES[0]?.id ?? null);
+        setTemplates(SELECTABLE_RESUME_TEMPLATES);
+        setSelectedTemplateId((current) => (
+            SELECTABLE_RESUME_TEMPLATES.some((template) => template.id === current)
+                ? current
+                : SELECTABLE_RESUME_TEMPLATES[0]?.id ?? null
+        ));
         setLoading(false);
     }, []);
 
@@ -74,16 +80,61 @@ const Template = () => {
         const selected = templates.find((t) => t.id === selectedTemplateId) || templates[0];
         if (!selected) return;
 
-        await triggerVibration("tap");
-        router.push({
-            pathname: "/template/[id]",
-            params: { id: String(selected.id), name: String(selected.name), description: String(selected.description || "") },
-        });
+        try {
+            await triggerVibration("tap");
+            await saveResumeDraft({ templateId: selected.id, template: selected });
+            router.push({
+                pathname: "/template/[id]",
+                params: { id: String(selected.id), name: String(selected.name), description: String(selected.description || "") },
+            });
+        } catch (error) {
+            showErrorMessage("Could not select template", error?.message || "Please choose the template again");
+        }
     };
 
     // Render wireframe UI matching reference image
     const renderWireframePreview = (index, name = "") => {
         const styleIndex = index % 4;
+
+        if (name.toLowerCase().includes("minimalist")) {
+            return (
+                <View style={{ width: "80%", height: "88%", backgroundColor: "#FFFFFF", borderRadius: 10, padding: 10, borderWidth: 1, borderColor: T.fieldBorder }}>
+                    <View style={{ width: "48%", height: 7, backgroundColor: "#64748B", borderRadius: 3, marginBottom: 8 }} />
+                    <View style={{ width: "100%", height: 1, backgroundColor: "#CBD5E1", marginBottom: 9 }} />
+                    <View style={{ width: "34%", height: 4, backgroundColor: "#94A3B8", borderRadius: 2, marginBottom: 5 }} />
+                    <View style={{ width: "88%", height: 3, backgroundColor: T.wireframeLine, borderRadius: 2, marginBottom: 4 }} />
+                    <View style={{ width: "76%", height: 3, backgroundColor: T.wireframeLine, borderRadius: 2 }} />
+                </View>
+            );
+        }
+
+        if (name.toLowerCase().includes("executive")) {
+            return (
+                <View style={{ width: "80%", height: "88%", backgroundColor: "#FFFFFF", borderRadius: 10, overflow: "hidden", borderWidth: 1, borderColor: T.fieldBorder }}>
+                    <View style={{ height: 34, justifyContent: "center", backgroundColor: "#1E293B", paddingHorizontal: 10 }}>
+                        <View style={{ width: "52%", height: 6, backgroundColor: "#FFFFFF", borderRadius: 3 }} />
+                    </View>
+                    <View style={{ padding: 10 }}>
+                        <View style={{ width: "42%", height: 4, backgroundColor: "#64748B", borderRadius: 2, marginBottom: 6 }} />
+                        <View style={{ width: "90%", height: 3, backgroundColor: T.wireframeLine, borderRadius: 2, marginBottom: 4 }} />
+                        <View style={{ width: "76%", height: 3, backgroundColor: T.wireframeLine, borderRadius: 2 }} />
+                    </View>
+                </View>
+            );
+        }
+
+        if (name.toLowerCase().includes("academic")) {
+            return (
+                <View style={{ width: "80%", height: "88%", alignItems: "center", backgroundColor: "#FFFFFF", borderRadius: 10, padding: 10, borderWidth: 1, borderColor: T.fieldBorder }}>
+                    <View style={{ width: "50%", height: 6, backgroundColor: "#475569", borderRadius: 3, marginBottom: 5 }} />
+                    <View style={{ width: "72%", height: 3, backgroundColor: T.wireframeLine, borderRadius: 2, marginBottom: 8 }} />
+                    <View style={{ width: "100%", height: 2, backgroundColor: "#64748B", marginBottom: 8 }} />
+                    <View style={{ width: "34%", height: 4, alignSelf: "flex-start", backgroundColor: "#64748B", borderRadius: 2, marginBottom: 5 }} />
+                    <View style={{ width: "90%", height: 3, backgroundColor: T.wireframeLine, borderRadius: 2, marginBottom: 4 }} />
+                    <View style={{ width: "76%", height: 3, alignSelf: "flex-start", backgroundColor: T.wireframeLine, borderRadius: 2 }} />
+                </View>
+            );
+        }
 
         // 1. Modern Duo Wireframe
         if (styleIndex === 0 || name.toLowerCase().includes("modern")) {
@@ -177,7 +228,7 @@ const Template = () => {
                     <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 16 }}>
                         {templates.map((template, index) => {
                             const isSelected = selectedTemplateId === template.id;
-                            const isPremium = Boolean(template.isPremium) || index === 3;
+                            const isPremium = Boolean(template.isPremium);
 
                             return (
                                 <TouchableOpacity
